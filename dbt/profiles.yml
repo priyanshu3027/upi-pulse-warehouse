@@ -1,0 +1,27 @@
+# Connection settings come from environment variables, so this file holds no
+# secrets and is the same on a laptop, in the Airflow containers and in CI.
+# Authentication is key-pair only: the service user has no password.
+upi_pulse:
+  target: "{{ env_var('DBT_TARGET', 'dev') }}"
+  outputs:
+    dev: &snowflake
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'UPI_TRANSFORMER') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'UPI_WH') }}"
+      database: "{{ env_var('SNOWFLAKE_DATABASE', 'UPI_PULSE') }}"
+      schema: "{{ env_var('DBT_SCHEMA', 'DEV') }}"
+      threads: 4
+      query_tag: dbt_upi_pulse
+
+    # Pull requests: the workflow sets DBT_SCHEMA to CI_PR_<number>.
+    ci:
+      <<: *snowflake
+
+    # Scheduled runs from Airflow. The schema here is only the fallback;
+    # models are placed in STAGING, INTERMEDIATE, MARTS and REFERENCE.
+    prod:
+      <<: *snowflake
+      schema: ANALYTICS

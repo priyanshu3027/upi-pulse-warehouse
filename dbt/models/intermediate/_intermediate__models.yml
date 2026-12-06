@@ -1,0 +1,36 @@
+version: 2
+
+models:
+  - name: int_district_quarterly_activity
+    description: >
+      One row per district and quarter with transactions, registered users and registered merchants
+      side by side. A measure is null where its source has no figure for that district and quarter.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [state_slug, district_name, quarter_key]
+    columns:
+      - name: state_slug
+        data_tests:
+          - not_null
+      - name: district_name
+        data_tests:
+          - not_null
+      - name: quarter_key
+        data_tests:
+          - not_null
+      - name: _loaded_at
+        description: Newest load time among the source files this row was built from.
+        data_tests:
+          - not_null
+
+  - name: int_state_quarterly_category_mix
+    description: One row per state and quarter with the three payment categories as columns.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [state_slug, quarter_key]
+    columns:
+      - name: total_transaction_count
+        data_tests:
+          - not_null

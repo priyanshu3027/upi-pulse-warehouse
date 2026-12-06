@@ -1,0 +1,156 @@
+version: 2
+
+models:
+  - name: stg_phonepe__state_category_transactions
+    description: >
+      Transaction counts per state, quarter and payment category, flattened from the nested
+      `transactionData` array. Only counts are published at this level; amounts exist at district
+      level only.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [state_slug, quarter_key, payment_category_code]
+    columns:
+      - name: state_slug
+        description: State or union territory as named in the source's folder structure.
+        data_tests:
+          - not_null
+          # A state the reference data does not know about stops the build before it reaches the marts.
+          - relationships:
+              arguments:
+                to: ref('india_states')
+                field: state_slug
+      - name: calendar_year
+        data_tests:
+          - not_null
+      - name: calendar_quarter
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]
+                quote: false
+      - name: quarter_key
+        description: Year and quarter as one integer, e.g. 20243.
+        data_tests:
+          - not_null
+      - name: payment_category_code
+        description: Category as published by PhonePe Pulse.
+        data_tests:
+          - not_null
+          # The source regrouped its categories once already. If it does so again this fails
+          # loudly instead of the new category quietly going missing from the payment-mix columns.
+          - accepted_values:
+              arguments:
+                values: ["P2P", "Utility", "Retail"]
+          - relationships:
+              arguments:
+                to: ref('payment_categories')
+                field: payment_category_code
+      - name: transaction_count
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: source_generated_at
+        description: When PhonePe generated the file (`responseTimestamp`).
+
+  - name: stg_phonepe__district_transactions
+    description: >
+      Transaction count and amount per district and quarter, flattened from the nested
+      `hoverDataList` array.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [state_slug, district_name, quarter_key]
+    columns:
+      - name: state_slug
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('india_states')
+                field: state_slug
+      - name: district_name
+        description: District name in title case, without the trailing "district" the source adds.
+        data_tests:
+          - not_null
+      - name: calendar_quarter
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]
+                quote: false
+      - name: quarter_key
+        data_tests:
+          - not_null
+      - name: transaction_count
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: transaction_amount_inr
+        description: Total value of the quarter's transactions, in rupees.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+
+  - name: stg_phonepe__district_users
+    description: Registered users per district and quarter, flattened from the `hoverData` object.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [state_slug, district_name, quarter_key]
+    columns:
+      - name: state_slug
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('india_states')
+                field: state_slug
+      - name: district_name
+        data_tests:
+          - not_null
+      - name: quarter_key
+        data_tests:
+          - not_null
+      - name: registered_users
+        description: Life-to-date count of registered users as at the end of the quarter.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+
+  - name: stg_phonepe__district_merchants
+    description: Registered merchants per district and quarter, flattened from the `hoverData` object.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [state_slug, district_name, quarter_key]
+    columns:
+      - name: state_slug
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('india_states')
+                field: state_slug
+      - name: district_name
+        data_tests:
+          - not_null
+      - name: quarter_key
+        data_tests:
+          - not_null
+      - name: registered_merchants
+        description: Life-to-date count of merchants onboarded as at the end of the quarter.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0

@@ -1,0 +1,30 @@
+name: upi_pulse
+version: "1.0.0"
+profile: upi_pulse
+require-dbt-version: [">=1.10.0", "<2.0.0"]
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+
+clean-targets: ["target", "dbt_packages"]
+
+# In prod each layer gets its own schema. In dev and CI everything is built
+# into the single target schema instead (see macros/generate_schema_name.sql),
+# so a developer or a pull request owns exactly one schema.
+models:
+  upi_pulse:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+
+seeds:
+  upi_pulse:
+    +schema: reference

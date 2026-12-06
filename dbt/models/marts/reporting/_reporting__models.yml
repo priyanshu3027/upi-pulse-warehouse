@@ -1,0 +1,58 @@
+version: 2
+
+models:
+  - name: rpt_state_quarterly_summary
+    description: >
+      State-level payment summary per quarter for dashboards: totals, payment mix, growth against the
+      previous quarter and the same quarter last year, and share of national payment value.
+    data_tests:
+      # Every state has figures for every quarter, so growth may only be missing
+      # where there is no earlier period to compare with.
+      - dbt_utils.expression_is_true:
+          name: rpt_state_quarterly_summary_has_qoq_growth_after_first_quarter
+          arguments:
+            expression: "amount_growth_qoq_pct is not null"
+          config:
+            where: "quarter_key > 20181"
+      - dbt_utils.expression_is_true:
+          name: rpt_state_quarterly_summary_has_yoy_growth_after_first_year
+          arguments:
+            expression: "amount_growth_yoy_pct is not null"
+          config:
+            where: "quarter_key > 20184"
+    columns:
+      - name: state_quarter_key
+        data_tests:
+          - unique
+          - not_null
+      - name: state_name
+        data_tests:
+          - not_null
+      - name: quarter_label
+        data_tests:
+          - not_null
+      - name: transaction_amount_inr
+        data_tests:
+          - not_null
+      - name: average_transaction_value_inr
+        description: Payment value divided by number of transactions.
+      - name: transactions_per_registered_user
+        description: Transactions in the quarter per registered user at the end of the quarter.
+      - name: amount_growth_qoq_pct
+        description: Change in payment value against the previous quarter. Null for the first quarter.
+      - name: amount_growth_yoy_pct
+        description: Change in payment value against the same quarter a year earlier. Null for the first year.
+      - name: share_of_national_amount_pct
+        description: The state's share of the quarter's total payment value across all states.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 100
+      - name: national_rank_by_amount
+        description: 1 is the state with the highest payment value in the quarter.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 36

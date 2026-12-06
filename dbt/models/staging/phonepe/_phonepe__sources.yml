@@ -1,0 +1,49 @@
+version: 2
+
+sources:
+  - name: phonepe_pulse
+    description: >
+      PhonePe Pulse open data (github.com/PhonePe/pulse, CDLA-Permissive-2.0), landed in S3 by the
+      Airflow DAG and loaded with COPY INTO. Each row is one source file, kept as it was published:
+      the JSON document in `payload` and the file's S3 path in `_source_file`.
+    database: "{{ target.database }}"
+    schema: raw
+    config:
+      # `_loaded_at` only moves when the source publishes something new or revises a file, so this
+      # measures how long it has been since the source last delivered data. PhonePe publishes one
+      # quarter at a time, roughly two months after the quarter ends. A warning means a release is
+      # overdue; an error means two have been missed and the marts should not be refreshed blindly.
+      loaded_at_field: _loaded_at
+      freshness:
+        warn_after: {count: 120, period: day}
+        error_after: {count: 240, period: day}
+    tables:
+      - name: aggregated_transaction
+        description: One file per state and quarter. Transaction counts split by payment category.
+        columns: &raw_columns
+          - name: payload
+            description: The source file's JSON document, unchanged.
+            data_tests:
+              - not_null
+          - name: _source_file
+            description: Path of the file in the landing bucket; carries dataset, year, quarter and state.
+            data_tests:
+              - not_null
+          - name: _file_last_modified
+            description: When the object was written to S3.
+          - name: _loaded_at
+            description: When COPY INTO loaded the file.
+            data_tests:
+              - not_null
+
+      - name: map_transaction
+        description: One file per state and quarter. Transaction count and amount for each district.
+        columns: *raw_columns
+
+      - name: map_user
+        description: One file per state and quarter. Registered users for each district.
+        columns: *raw_columns
+
+      - name: map_merchant
+        description: One file per state and quarter. Registered merchants for each district.
+        columns: *raw_columns

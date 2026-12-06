@@ -1,0 +1,166 @@
+version: 2
+
+models:
+  - name: dim_state
+    description: The 28 states and 8 union territories of India.
+    columns:
+      - name: state_key
+        data_tests:
+          - unique
+          - not_null
+      - name: state_name
+        data_tests:
+          - unique
+          - not_null
+      - name: state_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["State", "Union Territory"]
+      - name: region
+        description: >
+          Zonal council the state belongs to. The Andaman and Nicobar Islands and Lakshadweep are not
+          members of a zonal council and are grouped as "Islands".
+
+  - name: dim_district
+    description: Districts as published by PhonePe Pulse, each belonging to one state.
+    columns:
+      - name: district_key
+        data_tests:
+          - unique
+          - not_null
+      - name: state_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_state')
+                field: state_key
+      - name: district_name
+        data_tests:
+          - not_null
+      - name: first_reported_quarter_key
+        description: First quarter the source reports this district. Later than 20181 for districts created since.
+      - name: last_reported_quarter_key
+        description: Last quarter the source reports this district.
+
+  - name: dim_quarter
+    description: Calendar quarters since 2018, with India's April-to-March financial year.
+    data_tests:
+      # Growth figures in the reporting mart join through these two keys, so a
+      # wrong key would show up as missing or wrong growth, not as an error.
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "same_quarter_last_year_key = quarter_key - 10"
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "previous_quarter_key = case when calendar_quarter = 1 then quarter_key - 7 else quarter_key - 1 end"
+    columns:
+      - name: quarter_key
+        description: Year and quarter as one integer, e.g. 20243.
+        data_tests:
+          - unique
+          - not_null
+      - name: quarter_start_date
+        data_tests:
+          - unique
+          - not_null
+      - name: calendar_quarter
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]
+                quote: false
+      - name: fiscal_quarter
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]
+                quote: false
+      - name: previous_quarter_key
+        description: Key of the quarter before this one.
+      - name: same_quarter_last_year_key
+        description: Key of the same quarter one year earlier.
+
+  - name: dim_payment_category
+    description: The three payment categories PhonePe Pulse publishes.
+    columns:
+      - name: payment_category_key
+        data_tests:
+          - unique
+          - not_null
+      - name: payment_category_code
+        data_tests:
+          - unique
+          - not_null
+
+  - name: fct_state_category_transactions
+    description: Transaction counts by state, quarter and payment category. Incremental.
+    columns:
+      - name: state_category_transaction_key
+        data_tests:
+          - unique
+          - not_null
+      - name: state_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_state')
+                field: state_key
+      - name: quarter_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_quarter')
+                field: quarter_key
+      - name: payment_category_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_payment_category')
+                field: payment_category_key
+      - name: transaction_count
+        data_tests:
+          - not_null
+
+  - name: fct_district_quarterly_activity
+    description: >
+      Payment activity and registered base by district and quarter. Incremental. Transaction measures
+      are additive; registered users and merchants are life-to-date and must not be summed across quarters.
+    columns:
+      - name: district_activity_key
+        data_tests:
+          - unique
+          - not_null
+      - name: district_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_district')
+                field: district_key
+      - name: state_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_state')
+                field: state_key
+      - name: quarter_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_quarter')
+                field: quarter_key
+      - name: transaction_count
+        description: Transactions in the quarter.
+      - name: transaction_amount_inr
+        description: Value of the quarter's transactions, in rupees.
+      - name: registered_users
+        description: Life-to-date registered users as at the end of the quarter.
+      - name: registered_merchants
+        description: Life-to-date registered merchants as at the end of the quarter. Null where the source has no figure.

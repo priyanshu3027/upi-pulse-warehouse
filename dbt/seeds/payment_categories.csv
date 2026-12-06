@@ -1,0 +1,4 @@
+payment_category_code,payment_category_name,payment_category_description
+P2P,Peer-to-peer transfers,Person-to-person money transfers
+Utility,Recharges and bill payments,Recharges and bill payments
+Retail,Merchant payments,Payments to merchants

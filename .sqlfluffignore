@@ -1,0 +1,7 @@
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+# Rendered by Airflow, not dbt: these use Airflow's params and Snowflake's
+# COPY syntax, which the dbt templater cannot compile.
+airflow/
+snowflake/
