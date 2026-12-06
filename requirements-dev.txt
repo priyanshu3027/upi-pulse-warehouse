@@ -1,0 +1,7 @@
+# Local development and CI: linters, unit tests, dbt.
+-r dbt/requirements.txt
+requests==2.34.2
+pytest==9.2.0
+ruff==0.17.6
+sqlfluff==4.6.0
+sqlfluff-templater-dbt==4.6.0

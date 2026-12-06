@@ -1,0 +1,13 @@
+[tool.pytest.ini_options]
+testpaths = ["airflow/tests"]
+pythonpath = ["airflow/dags"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["airflow/dags"]
+extend-exclude = ["dbt/dbt_packages", "dbt/target"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "N"]
