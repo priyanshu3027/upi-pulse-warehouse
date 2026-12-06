@@ -1,0 +1,148 @@
+# Airflow 3 with the LocalExecutor: the scheduler runs tasks itself, so there
+# is no Celery worker or Redis to operate. Adapted from the official Airflow
+# 3.4 compose file.
+#
+#   cp .env.example .env      # then fill it in
+#   docker compose up -d --build
+#   open http://localhost:8080   (airflow / airflow)
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: airflow/Dockerfile
+  image: upi-pulse-airflow:3.4.0
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@postgres/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?set AIRFLOW_FERNET_KEY in .env}
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?set AIRFLOW_JWT_SECRET in .env}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+
+    # Connections are defined here rather than in the UI, so the stack comes
+    # up ready to run and nothing secret is stored in the metadata database.
+    AIRFLOW_CONN_AWS_DEFAULT: >-
+      {"conn_type": "aws",
+       "login": "${AWS_ACCESS_KEY_ID:?set AWS_ACCESS_KEY_ID in .env}",
+       "password": "${AWS_SECRET_ACCESS_KEY:?set AWS_SECRET_ACCESS_KEY in .env}",
+       "extra": {"region_name": "${AWS_REGION:?set AWS_REGION in .env}"}}
+    AIRFLOW_CONN_SNOWFLAKE_DEFAULT: >-
+      {"conn_type": "snowflake",
+       "login": "${SNOWFLAKE_USER:-UPI_PIPELINE_SVC}",
+       "schema": "RAW",
+       "extra": {"account": "${SNOWFLAKE_ACCOUNT:?set SNOWFLAKE_ACCOUNT in .env}",
+                 "role": "${SNOWFLAKE_ROLE:-UPI_TRANSFORMER}",
+                 "warehouse": "${SNOWFLAKE_WAREHOUSE:-UPI_WH}",
+                 "database": "${SNOWFLAKE_DATABASE:-UPI_PULSE}",
+                 "private_key_file": "/opt/airflow/secrets/snowflake_rsa_key.p8"}}
+
+    # Read by the landing code.
+    UPI_PULSE_S3_BUCKET: ${UPI_PULSE_S3_BUCKET:?set UPI_PULSE_S3_BUCKET in .env}
+    UPI_PULSE_S3_PREFIX: ${UPI_PULSE_S3_PREFIX:-phonepe_pulse}
+    GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+
+    # Read by dbt/profiles.yml.
+    SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT}
+    SNOWFLAKE_USER: ${SNOWFLAKE_USER:-UPI_PIPELINE_SVC}
+    SNOWFLAKE_ROLE: ${SNOWFLAKE_ROLE:-UPI_TRANSFORMER}
+    SNOWFLAKE_WAREHOUSE: ${SNOWFLAKE_WAREHOUSE:-UPI_WH}
+    SNOWFLAKE_DATABASE: ${SNOWFLAKE_DATABASE:-UPI_PULSE}
+    SNOWFLAKE_PRIVATE_KEY_PATH: /opt/airflow/secrets/snowflake_rsa_key.p8
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags
+    - ./airflow/logs:/opt/airflow/logs
+    - ./dbt:/opt/airflow/dbt
+    - type: bind
+      source: ${SNOWFLAKE_PRIVATE_KEY_FILE:?set SNOWFLAKE_PRIVATE_KEY_FILE in .env}
+      target: /opt/airflow/secrets/snowflake_rsa_key.p8
+      read_only: true
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on: &airflow-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/airflow/logs/dbt
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/logs
+        exec /entrypoint airflow version
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER:-airflow}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-airflow}
+    user: "0:0"
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+volumes:
+  airflow-db:
