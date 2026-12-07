@@ -1,0 +1,76 @@
+name: Docs
+
+# Publishes the dbt documentation site (models, columns, tests and the lineage
+# graph) to GitHub Pages whenever the dbt project changes on main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dbt/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Generate dbt docs
+    runs-on: ubuntu-latest
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: UPI_PIPELINE_SVC
+      DBT_PROFILES_DIR: dbt
+      # The catalog (column types, row counts) is read from the production
+      # schemas. docs generate only reads metadata; it builds nothing.
+      DBT_TARGET: prod
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: dbt/requirements.txt
+      - run: pip install -r dbt/requirements.txt
+
+      - name: Write the Snowflake private key
+        env:
+          SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+        run: |
+          printf '%s\n' "$SNOWFLAKE_PRIVATE_KEY" > "$RUNNER_TEMP/snowflake_rsa_key.p8"
+          chmod 600 "$RUNNER_TEMP/snowflake_rsa_key.p8"
+          echo "SNOWFLAKE_PRIVATE_KEY_PATH=$RUNNER_TEMP/snowflake_rsa_key.p8" >> "$GITHUB_ENV"
+
+      - name: Install dbt packages
+        run: dbt deps --project-dir dbt
+
+      # --static writes one self-contained page with the manifest and catalog
+      # embedded, so the site needs no other files.
+      - name: Generate the site
+        run: |
+          dbt docs generate --project-dir dbt --static
+          mkdir site
+          cp dbt/target/static_index.html site/index.html
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    name: Publish to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

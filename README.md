@@ -7,6 +7,7 @@ A batch ELT pipeline for [PhonePe Pulse](https://github.com/PhonePe/pulse), the 
 | Source | 4 datasets, 4,994 JSON files, 35 quarters (2018 Q1 to 2026 Q3), 36 states and union territories, 790 districts |
 | Warehouse | 13 dbt models in three layers, 2 seeds, 2 incremental fact tables |
 | Checks | 115 dbt data tests and 4 source freshness checks on every run; 28 Python tests |
+| Docs | [dbt docs site](https://priyanshu3027.github.io/upi-pulse-warehouse/): every model, column and test, with the lineage graph |
 
 ## Architecture
 
@@ -200,6 +201,8 @@ Two of the tests exist because the source has already changed shape once: `accep
 
 Outside `prod`, `generate_schema_name` puts every model in the single target schema, so a pull request cannot write to a production schema and cleaning up is one `DROP SCHEMA`.
 
+`.github/workflows/docs.yml` runs when the dbt project changes on `main`: `dbt docs generate --static` reads the catalog from the production schemas, and the page is published to [GitHub Pages](https://priyanshu3027.github.io/upi-pulse-warehouse/).
+
 ## Example output
 
 Top five states by payment value in 2026 Q3, from `marts.rpt_state_quarterly_summary`:
@@ -301,7 +304,8 @@ dbt/
   tests/                     singular tests
 snowflake/                   one-time account and raw-layer setup
 docker-compose.yml
-.github/workflows/ci.yml
+.github/workflows/ci.yml     pull-request checks
+.github/workflows/docs.yml   dbt docs site on GitHub Pages
 ```
 
 ## Design notes and limitations
